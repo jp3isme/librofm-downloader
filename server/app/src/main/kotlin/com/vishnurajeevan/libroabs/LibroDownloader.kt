@@ -49,7 +49,7 @@ class LibroDownloader : SuspendingCliktCommand("LibroFm Downloader") {
 
   private val format: BookFormat by option("--format", envvar = "FORMAT")
     .enum<BookFormat>(ignoreCase = true)
-    .default(BookFormat.MP3)
+    .default(BookFormat.M4B_MP3_FALLBACK)
 
   private val parallelCount by option("--parallel-count", envvar = "PARALLEL_COUNT")
     .int()

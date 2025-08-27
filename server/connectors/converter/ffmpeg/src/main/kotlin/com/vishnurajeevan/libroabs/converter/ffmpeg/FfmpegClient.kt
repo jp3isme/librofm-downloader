@@ -36,15 +36,24 @@ class FfmpegClient(
   private val ffprobe = FFprobe(ffprobePath)
 
   suspend fun convertBookToM4b(book: Book, tracks: List<Tracks>, targetDirectory: File, audioQuality: String) {
-    val newFile = File(targetDirectory, "${book.title}.m4b")
+    val sanitizedTitle = sanitizeForFilename(book.title)
+    val newFile = File(targetDirectory, "$sanitizedTitle.m4b")
 
     // Download Cover Image
     val coverFile = File(targetDirectory, "cover.jpg")
     downloadCoverImage(book.cover_url, coverFile)
 
-    val chapterFiles =
-      targetDirectory.listFiles { file -> file.extension == "mp3" }?.sortedBy { it.nameWithoutExtension }
-        ?: emptyList()
+    val chapterFiles = targetDirectory
+      .listFiles { file -> file.extension == "mp3" }
+      ?.sortedWith(compareBy(
+        { file ->
+          // Prefer numeric ordering if present (e.g., 01, 1, 10)
+          val m = Regex("(\\d+)").find(file.nameWithoutExtension)
+          m?.value?.toIntOrNull() ?: Int.MAX_VALUE
+        },
+        { file -> file.nameWithoutExtension }
+      ))
+      ?: emptyList()
 
     val metadataFile = File(targetDirectory, "metadata.txt")
     generateMetadataFile(book, tracks, chapterFiles, metadataFile)
@@ -189,5 +198,16 @@ class FfmpegClient(
 
   private fun escapeMetadataValue(value: String): String {
     return value.replace("\"", "\\\"").trim()  // Replace " with ' and trim spaces
+  }
+
+  private fun sanitizeForFilename(input: String?): String {
+    if (input == null) return "null"
+    return input
+      .replace("\"", "\\\"")
+      .replace(Regex("[<>:/\\\\|?*]"), "")
+      .replace(Regex("[\u0000-\u001F]"), "")
+      .replace(Regex("[.]$"), "")
+      .trim()
+      .take(255)
   }
 }

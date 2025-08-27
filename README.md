@@ -7,16 +7,24 @@ The tool is set to recheck the library every day and download new books. Books w
 ## Features
 
 ### Format
-- Select from `MP3`, `M4B_MP3_FALLBACK` or `M4B_CONVERT_FALLBACK` formats. 
+- Select from `MP3`, `M4B_MP3_FALLBACK`, `M4B_CONVERT_FALLBACK`, or `MP3_TO_M4B` formats. 
 - `M4B_MP3_FALLBACK` is the default, but can run into issues where libro.fm does not have a m4b packaged for the book. In that case we'll download MP3s.
-- `M4B_CONVERT_FALLBACK` will download M4Bs and in the event of failure will download  MP3s and use ffmpeg to create an `M4B` file
+- `M4B_CONVERT_FALLBACK` will attempt to download a packaged M4B and, in the event of failure, download MP3s and use ffmpeg to create an `M4B` file.
+- `MP3_TO_M4B` will always download MP3s first (to get chapter metadata), force-rename chapters with a zero-padded numeric prefix to guarantee correct ordering, then convert to M4B while preserving chapter names.
 - `MP3` will download and unzip MP3s.
 
 
-#### `MP3` / `M4B_MP3_FALLBACK` - Extra - Rename Chapters / Write Title Tag
+#### Chapter Naming / Tags
 
-Enable `RENAME_CHAPTERS` to rename files from `Track - #.mp3` to `### <Book Title> - <Chapter Title>` as provided by libro.fm
-Additionally, if you enable `WRITE_TITLE_TAG`, each track's ID3 `title` field will be set to `### <Chapter Title>` as provided by libro.fm.
+`MP3_TO_M4B`
+- Always renames chapter files to `### <Book Title> - <Chapter Title>` to guarantee correct ordering before conversion.
+- Optionally sets each track's ID3 `title` to `### <Chapter Title>` if `WRITE_TITLE_TAG=true`.
+
+`MP3` / `M4B_MP3_FALLBACK`
+- Enable `RENAME_CHAPTERS=true` to rename files from `Track - #.mp3` to `### <Book Title> - <Chapter Title>` as provided by libro.fm.
+- If `WRITE_TITLE_TAG=true`, each track's ID3 `title` field will be set to `### <Chapter Title>`.
+
+Note: The official Docker image includes `ffmpeg`. For formats that convert to M4B (`M4B_CONVERT_FALLBACK`, `MP3_TO_M4B`), ffmpeg is required.
 
 ----
 
@@ -76,14 +84,14 @@ services:
     environment:
       - LIBRO_FM_USERNAME=<>
       - LIBRO_FM_PASSWORD=<>
-      - FORMAT="MP3/M4B_MP3_FALLBACK/M4B_CONVERT_FALLBACK" #choose one `M4B_MP3_FALLBACK` is default
+      - FORMAT="MP3/M4B_MP3_FALLBACK/M4B_CONVERT_FALLBACK/MP3_TO_M4B" # choose one; default is M4B_MP3_FALLBACK
       # extra optional: setting these enables them, dont add them if you dont want them.
       - PARALLEL_COUNT="2" #increase parallel processing limit, default is 1, careful with memory usage!
       - LOG_LEVEL="NONE/INFO/VERBOSE"
       - SYNC_INTERVAL="h/d/w" #choose one
       # MP3 / M4B_MP3_FALLBACK only
-      - RENAME_CHAPTERS=true #renames downloaded files with the chapter name provided by libro.fm
-      - WRITE_TITLE_TAG=true #this one requires RENAME_CHAPTERS to be true as well
+      - RENAME_CHAPTERS=true # renames downloaded files with the chapter name provided by libro.fm (not needed for MP3_TO_M4B which always renames)
+      - WRITE_TITLE_TAG=true # sets ID3 title on MP3s when renaming
       - HARDCOVER_TOKEN=<>
       - SKIP_TRACKING_ISBNS=<>
       - HEALTHCHECK_ID=<>

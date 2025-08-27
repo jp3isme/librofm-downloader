@@ -292,6 +292,18 @@ class App(
                   }
                 }
               }
+
+              BookFormat.MP3_TO_M4B -> {
+                val downloadData = downloadBookAsMp3s(book, targetDir)
+                // Force renaming to ensure stable, numeric-prefixed filenames for correct ordering
+                applyChapterRenaming(book, downloadData.tracks, targetDir, force = true)
+                convertBookToM4b(book)
+                LibroDownloadItem(
+                  isbn = book.isbn,
+                  format = DownloadedFormat.M4B_CONVERTED,
+                  path = targetDir.path,
+                )
+              }
             }
           }
         }
@@ -357,13 +369,22 @@ class App(
 
   private suspend fun downloadMp3sAndRename(book: Book, targetDir: File) {
     val downloadData = downloadBookAsMp3s(book, targetDir)
+    applyChapterRenaming(book, downloadData.tracks, targetDir)
+  }
 
-    if (serverInfo.renameChapters) {
+  private suspend fun applyChapterRenaming(
+    book: Book,
+    tracks: List<Tracks>,
+    targetDir: File,
+    force: Boolean = false
+  ) {
+    if (serverInfo.renameChapters || force) {
       renameChapters(
         title = book.title,
-        tracks = downloadData.tracks,
+        tracks = tracks,
         targetDirectory = targetDir,
-        writeTitleTag = serverInfo.writeTitleTag
+        writeTitleTag = serverInfo.writeTitleTag,
+        allowNullTitles = force // In force mode, proceed even if some titles are null
       )
     }
   }
@@ -396,25 +417,30 @@ class App(
   private suspend fun convertBookToM4b(book: Book) {
     val targetDir = targetDir(book)
     var downloadMetaData: Mp3DownloadMetadata? = null
+    var shouldApplyRenaming = false
 
     // Check that book is downloaded and Mp3s are present
-    if (!targetDir.exists()
-      && targetDir.listFiles { it.extension == "mp3" }.isEmpty()
-    ) {
+    if (!targetDir.exists() || targetDir.listFiles { it.extension == "mp3" }.orEmpty().isEmpty()) {
       lfdLogger.log("Book ${book.title} is not downloaded yet!")
       targetDir.mkdirs()
       downloadMetaData = downloadBookAsMp3s(book, targetDir)
+      shouldApplyRenaming = true
     }
 
-    val chapterFiles =
-      targetDir.listFiles { file -> file.extension == "mp3" }
+    val chapterFiles = targetDir.listFiles { file -> file.extension == "mp3" }
     if (chapterFiles == null || chapterFiles.isEmpty()) {
       lfdLogger.log("Book ${book.title} does not have mp3 files downloaded. Downloading the book again.")
       downloadMetaData = downloadBookAsMp3s(book, targetDir)
+      shouldApplyRenaming = true
     }
 
     if (downloadMetaData == null) {
       downloadMetaData = libroClient.fetchMp3DownloadMetadata(book.isbn)
+    }
+
+    // Apply chapter renaming if we downloaded MP3s
+    if (shouldApplyRenaming) {
+      applyChapterRenaming(book, downloadMetaData.tracks, targetDir, force = true)
     }
 
     lfdLogger.log("Converting ${book.title} from mp3 to m4b.")
@@ -442,9 +468,10 @@ class App(
     title: String,
     tracks: List<Tracks>,
     targetDirectory: File,
-    writeTitleTag: Boolean
+    writeTitleTag: Boolean,
+    allowNullTitles: Boolean = false
   ) = withContext(Dispatchers.IO) {
-    if (tracks.any { it.chapter_title == null }) return@withContext
+    if (!allowNullTitles && tracks.any { it.chapter_title == null }) return@withContext
 
     val sortedTracks = tracks.sortedBy { it.number }
 
@@ -452,8 +479,15 @@ class App(
 
     val trackTitles = createTrackTitles(sortedTracks)
 
+    // Use natural numeric order for existing files to align with track numbers
     targetDirectory.listFiles()
-      ?.sortedBy { it.nameWithoutExtension }
+      ?.sortedWith(compareBy(
+        { file ->
+          val m = Regex("(\\d+)").find(file.nameWithoutExtension)
+          m?.value?.toIntOrNull() ?: Int.MAX_VALUE
+        },
+        { file -> file.nameWithoutExtension }
+      ))
       ?.forEachIndexed({ index, file ->
         val newFilename = newFilenames[index]
         val newFile = File(targetDirectory, "$newFilename.${file.extension}")
